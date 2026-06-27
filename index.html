@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>Mia-Modi</title>
+    <style>
+        @media screen and (max-width: 768px) and (orientation: portrait) {
+            body::before {
+                content: 'Please rotate your device';
+                position: fixed;
+                top: 0;
+                left: 0;
+                width: 100%;
+                height: 100%;
+                background: rgba(0, 0, 0, 0.95);
+                color: white;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                font-size: 32px;
+                text-align: center;
+                z-index: 9999;
+                flex-direction: column;
+                padding: 20px;
+            }
+            body::after {
+                content: '📱 ↻';
+                position: fixed;
+                top: 60%;
+                left: 50%;
+                transform: translateX(-50%);
+                font-size: 80px;
+                z-index: 10000;
+            }
+        }
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(to bottom, #4ec0ca 0%, #87ceeb 100%);
+            font-family: 'Arial', sans-serif;
+            overflow: hidden;
+            margin: 0;
+            padding: 0;
+        }
+        #nav {
+            position: absolute;
+            top: 40px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: none;
+            align-items: center;
+            gap: 20px;
+            background: rgba(255, 255, 255, 0.9);
+            padding: 20px 40px;
+            border-radius: 20px;
+            box-shadow: 0 8px 12px rgba(0,0,0,0.1);
+            z-index: 10;
+        }
+        #scoreIcon {
+            height: 60px;
+            width: auto;
+        }
+        .hidden {
+            display: none;
+        }
+        #scoreText {
+            font-size: 60px;
+            font-weight: bold;
+            color: #333;
+        }
+        #gameCanvas {
+            border: 8px solid #333;
+            box-shadow: 0 16px 32px rgba(0,0,0,0.3);
+            cursor: pointer;
+            display: block;
+            position: absolute;
+            top: 0;
+            left: 0;
+        }
+        #instructions {
+            margin-top: 20px;
+            color: white;
+            font-size: 36px;
+            text-align: center;
+            text-shadow: 4px 4px 8px rgba(0,0,0,0.5);
+        }
+    </style>
+</head>
+<body>
+<script src="http://127.0.0.1:3000/hook.js"></script>
+    <div id="nav">
+        <img id="scoreIcon" src="fol/5.png" alt="Score Icon" onerror="this.classList.add('hidden')">
+        <span id="scoreText">0</span>
+    </div>
+    <canvas id="gameCanvas"></canvas>
+    <div id="instructions">Click or Press SPACE to jump!</div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreText = document.getElementById('scoreText');
+        
+        // Game variables
+        let gameState = 'start';
+        let score = 0;
+        let frames = 0;
+        let canRestart = false;
+        
+        // Load background and ground images
+        const bgImage = new Image();
+        const groundImage = new Image();
+        
+        // Load game over images and audio
+        const gameOverImages = [];
+        const gameOverAudios = [];
+        
+        for (let i = 1; i <= 4; i++) {
+            const img = new Image();
+            img.src = `fol/f${i}.png`;
+            gameOverImages.push(img);
+            
+            const audio = new Audio(`fol/f${i}.mp3`);
+            audio.volume = 0.5;
+            gameOverAudios.push(audio);
+        }
+        
+        // Bird properties
+        const bird = {
+            x: 0,
+            y: 0,
+            width: 0,
+            height: 0,
+            velocity: 0,
+            gravity: 0,
+            jump: 0,
+            currentImageIndex: 0,
+            jumpCount: 0,
+            images: [],
+            rotation: 0
+        };
+        
+        // Pipe properties
+        const pipes = [];
+        let pipeWidth = 0;
+        let pipeGap = 0;
+        let pipeSpeed = 0;
+        let pipeInterval = 90;
+        let currentPipeImage = 0;
+        const pipeImages = [];
+        
+        // Ground properties
+        let ground = {
+            y: 0,
+            height: 0
+        };
+        
+        // Update functions
+        function updateBirdPosition() {
+            bird.x = canvas.width * 0.2;
+            bird.width = canvas.width * 0.075;
+            bird.height = canvas.height * 0.1;
+            bird.gravity = canvas.height * 0.0008;
+            bird.jump = -canvas.height * 0.013;
+            bird.y = canvas.height * 0.4;
+        }
+        
+        function updatePipeProperties() {
+            pipeWidth = canvas.width * 0.133;
+            pipeGap = canvas.height * 0.33;
+            pipeSpeed = canvas.width * 0.004;
+        }
+        
+        function updateGroundPosition() {
+            ground.height = canvas.height * 0.15;
+            ground.y = canvas.height - ground.height;
+        }
+        
+        // Resize canvas function
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            
+            updateGroundPosition();
+            updateBirdPosition();
+            updatePipeProperties();
+        }
+        
+        // Initial resize
+        resizeCanvas();
+        
+        // Listen for window resize
+        window.addEventListener('resize', resizeCanvas);
+
+        // Load pipe images
+        for (let i = 1; i <= 4; i++) {
+            const img = new Image();
+            img.src = `fol/${i}.${i}.png`;
+            pipeImages.push(img);
+        }
+
+        // Load bird images
+        const birdImages = [];
+        const imageLoadPromises = [];
+        for (let i = 1; i <= 4; i++) {
+            const img = new Image();
+            img.src = `fol/${i}.png`;
+            birdImages.push(img);
+            imageLoadPromises.push(new Promise((resolve) => {
+                img.onload = () => {
+                    console.log(`Bird image ${i} loaded`);
+                    resolve();
+                };
+                img.onerror = () => {
+                    console.log(`Bird image ${i} failed, using fallback`);
+                    const fallbackCanvas = document.createElement('canvas');
+                    fallbackCanvas.width = 100;
+                    fallbackCanvas.height = 100;
+                    const fallbackCtx = fallbackCanvas.getContext('2d');
+                    const colors = ['#ff6b6b', '#4ecdc4', '#45b7d1', '#f9ca24'];
+                    fallbackCtx.fillStyle = colors[i-1];
+                    fallbackCtx.fillRect(0, 0, 100, 100);
+                    birdImages[i-1] = fallbackCanvas;
+                    resolve();
+                };
+            }));
+        }
+
+        // Load audio
+        const jumpSounds = [];
+        for (let i = 1; i <= 4; i++) {
+            const audio = new Audio(`fol/${i}.mp3`);
+            audio.volume = 0.3;
+            jumpSounds.push(audio);
+        }
+
+        // Draw functions
+        function drawBird() {
+            ctx.save();
+            ctx.translate(bird.x + bird.width/2, bird.y + bird.height/2);
+            ctx.rotate(bird.rotation);
+            ctx.drawImage(
+                bird.images[bird.currentImageIndex],
+                -bird.width/2,
+                -bird.height/2,
+                bird.width,
+                bird.height
+            );
+            ctx.restore();
+        }
+
+        function drawPipes() {
+            pipes.forEach(pipe => {
+                if (pipe.imageIndex !== undefined && pipeImages[pipe.imageIndex] && pipeImages[pipe.imageIndex].complete) {
+                    ctx.save();
+                    ctx.translate(pipe.x + pipeWidth/2, pipe.top/2);
+                    ctx.scale(1, -1);
+                    ctx.drawImage(
+                        pipeImages[pipe.imageIndex],
+                        -pipeWidth/2,
+                        -pipe.top/2,
+                        pipeWidth,
+                        pipe.top
+                    );
+                    ctx.restore();
+                    
+                    ctx.drawImage(
+                        pipeImages[pipe.imageIndex],
+                        pipe.x,
+                        pipe.bottom,
+                        pipeWidth,
+                        canvas.height - pipe.bottom
+                    );
+                } else {
+                    ctx.fillStyle = '#5cb85c';
+                    ctx.fillRect(pipe.x, 0, pipeWidth, pipe.top);
+                    ctx.strokeStyle = '#2d5016';
+                    ctx.lineWidth = 3;
+                    ctx.strokeRect(pipe.x, 0, pipeWidth, pipe.top);
+                    
+                    ctx.fillStyle = '#5cb85c';
+                    ctx.fillRect(pipe.x, pipe.bottom, pipeWidth, canvas.height - pipe.bottom);
+                    ctx.strokeStyle = '#2d5016';
+                    ctx.lineWidth = 3;
+                    ctx.strokeRect(pipe.x, pipe.bottom, pipeWidth, canvas.height - pipe.bottom);
+                    
+                    ctx.fillStyle = '#4a9d4a';
+                    ctx.fillRect(pipe.x - 10, pipe.top - 60, pipeWidth + 20, 60);
+                    ctx.strokeRect(pipe.x - 10, pipe.top - 60, pipeWidth + 20, 60);
+                    ctx.fillRect(pipe.x - 10, pipe.bottom, pipeWidth + 20, 60);
+                    ctx.strokeRect(pipe.x - 10, pipe.bottom, pipeWidth + 20, 60);
+                }
+            });
+        }
+
+        function drawGround() {
+            if (groundImage.complete && groundImage.naturalHeight !== 0) {
+                const imageWidth = groundImage.width;
+                const imageHeight = groundImage.height;
+                
+                const scale = ground.height / imageHeight;
+                const scaledWidth = imageWidth * scale;
+                
+                for (let x = 0; x < canvas.width; x += scaledWidth) {
+                    ctx.drawImage(groundImage, x, ground.y, scaledWidth, ground.height);
+                }
+            } else {
+                ctx.fillStyle = '#d4a574';
+                ctx.fillRect(0, ground.y, canvas.width, ground.height);
+                ctx.strokeStyle = '#8b6f47';
+                ctx.lineWidth = 3;
+                ctx.strokeRect(0, ground.y, canvas.width, ground.height);
+                
+                ctx.fillStyle = '#c49a6c';
+                for (let i = 0; i < canvas.width; i += 40) {
+                    ctx.fillRect(i, ground.y + 20, 20, 20);
+                }
+            }
+        }
+
+        function drawBackground() {
+            if (bgImage.complete && bgImage.naturalHeight !== 0) {
+                ctx.drawImage(bgImage, 0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+            } else {
+                const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+                gradient.addColorStop(0, '#87ceeb');
+                gradient.addColorStop(1, '#4ec0ca');
+                ctx.fillStyle = gradient;
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+            }
+        }
+
+        function drawStartScreen() {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            ctx.fillStyle = 'white';
+            ctx.font = 'bold 80px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText('Mia-Modi', canvas.width/2, canvas.height/2 - 100);
+            
+            ctx.font = '28px Arial';
+            ctx.fillText('Made by Akshansh Tomar', canvas.width/2, canvas.height/2 - 40);
+            
+            ctx.font = '48px Arial';
+            ctx.fillText('Click or Press SPACE', canvas.width/2, canvas.height/2 + 40);
+            ctx.fillText('to Start!', canvas.width/2, canvas.height/2 + 100);
+        }
+
+        function drawGameOver() {
+            const gameOverImage = gameOverImages[bird.currentImageIndex];
+            
+            console.log('Game Over - Bird Index:', bird.currentImageIndex, 'Image:', gameOverImage ? gameOverImage.src : 'not loaded');
+            
+            if (gameOverImage && gameOverImage.complete && gameOverImage.naturalHeight !== 0) {
+                ctx.drawImage(gameOverImage, 0, 0, canvas.width, canvas.height);
+            } else {
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.9)';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                
+                ctx.fillStyle = 'white';
+                ctx.font = 'bold 100px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText('GAME OVER', canvas.width/2, canvas.height/2 - 100);
+                
+                ctx.font = '60px Arial';
+                ctx.fillText(`Score: ${score}`, canvas.width/2, canvas.height/2 + 40);
+            }
+            
+            if (canRestart) {
+                ctx.fillStyle = 'white';
+                ctx.font = '48px Arial';
+                ctx.textAlign = 'center';
+                ctx.strokeStyle = 'black';
+                ctx.lineWidth = 4;
+                ctx.strokeText('Press ENTER to restart', canvas.width/2, canvas.height - 100);
+                ctx.fillText('Press ENTER to restart', canvas.width/2, canvas.height - 100);
+            }
+        }
+
+        function updateBird() {
+            bird.velocity += bird.gravity;
+            bird.y += bird.velocity;
+            
+            bird.rotation = Math.min(Math.max(bird.velocity * 0.05, -0.5), 1);
+            
+            if (bird.y + bird.height >= ground.y) {
+                bird.y = ground.y - bird.height;
+                if (gameState === 'playing') {
+                    gameOver();
+                }
+            }
+            
+            if (bird.y <= 0) {
+                bird.y = 0;
+                bird.velocity = 0;
+            }
+        }
+
+        function updatePipes() {
+            if (frames % pipeInterval === 0) {
+                const topHeight = Math.random() * (ground.y - pipeGap - 100) + 50;
+                pipes.push({
+                    x: canvas.width,
+                    top: topHeight,
+                    bottom: topHeight + pipeGap,
+                    scored: false,
+                    imageIndex: currentPipeImage
+                });
+            }
+            
+            for (let i = pipes.length - 1; i >= 0; i--) {
+                pipes[i].x -= pipeSpeed;
+                
+                if (!pipes[i].scored && pipes[i].x + pipeWidth < bird.x) {
+                    pipes[i].scored = true;
+                    score++;
+                    scoreText.textContent = score;
+                }
+                
+                if (pipes[i].x + pipeWidth < 0) {
+                    pipes.splice(i, 1);
+                }
+            }
+        }
+
+        function checkCollision() {
+            for (let pipe of pipes) {
+                if (bird.x + bird.width > pipe.x && bird.x < pipe.x + pipeWidth) {
+                    if (bird.y < pipe.top || bird.y + bird.height > pipe.bottom) {
+                        gameOver();
+                    }
+                }
+            }
+        }
+
+        function jump() {
+            if (gameState === 'start') {
+                gameState = 'playing';
+                bird.velocity = bird.jump;
+                bird.jumpCount = 1;
+            } else if (gameState === 'playing') {
+                bird.velocity = bird.jump;
+                bird.jumpCount++;
+                
+                if (bird.jumpCount % 10 === 0) {
+                    bird.currentImageIndex = (bird.currentImageIndex + 1) % 4;
+                    currentPipeImage = bird.currentImageIndex;
+                    
+                    pipes.forEach(pipe => {
+                        pipe.imageIndex = currentPipeImage;
+                    });
+                    
+                    const sound = jumpSounds[bird.currentImageIndex];
+                    sound.currentTime = 0;
+                    sound.play().catch(e => console.log('Audio play failed:', e));
+                }
+            }
+        }
+
+        function gameOver() {
+            if (gameState !== 'gameOver') {
+                gameState = 'gameOver';
+                canRestart = false;
+                
+                const gameOverAudio = gameOverAudios[bird.currentImageIndex];
+                console.log('Game Over Audio - Bird Index:', bird.currentImageIndex, 'Audio:', gameOverAudio ? gameOverAudio.src : 'not loaded');
+                
+                if (gameOverAudio) {
+                    gameOverAudio.currentTime = 0;
+                    
+                    gameOverAudio.onended = () => {
+                        canRestart = true;
+                        console.log('Audio finished - restart now allowed');
+                    };
+                    
+                    gameOverAudio.play().catch(e => {
+                        console.log('Game over audio play failed:', e);
+                        canRestart = true;
+                    });
+                } else {
+                    canRestart = true;
+                }
+            }
+        }
+
+        function restart() {
+            gameState = 'start';
+            score = 0;
+            scoreText.textContent = score;
+            frames = 0;
+            updateBirdPosition();
+            bird.velocity = 0;
+            bird.currentImageIndex = 0;
+            bird.jumpCount = 0;
+            bird.rotation = 0;
+            currentPipeImage = 0;
+            pipes.length = 0;
+        }
+
+        function gameLoop() {
+            if (gameState !== 'gameOver') {
+                drawBackground();
+                drawGround();
+            }
+            
+            if (gameState === 'playing') {
+                frames++;
+                updateBird();
+                updatePipes();
+                checkCollision();
+            }
+            
+            if (gameState !== 'gameOver') {
+                drawPipes();
+                drawBird();
+            }
+            
+            if (gameState === 'start') {
+                drawStartScreen();
+            } else if (gameState === 'gameOver') {
+                drawGameOver();
+            }
+            
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Event listeners
+        canvas.addEventListener('click', () => {
+            if (gameState === 'gameOver' && canRestart) {
+                restart();
+            } else {
+                jump();
+            }
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.code === 'Space') {
+                e.preventDefault();
+                jump();
+            }
+            if (e.code === 'Enter' && gameState === 'gameOver' && canRestart) {
+                e.preventDefault();
+                restart();
+            }
+        });
+
+        // Wait for images to load
+        Promise.all(imageLoadPromises).then(() => {
+            bird.images = birdImages;
+            
+            bgImage.src = 'fol/bg.png';
+            bgImage.onload = () => console.log('Background loaded');
+            bgImage.onerror = () => console.log('Background image failed to load, using fallback');
+            
+            groundImage.src = 'fol/br.png';
+            groundImage.onload = () => console.log('Ground loaded');
+            groundImage.onerror = () => console.log('Ground image failed to load, using fallback');
+            
+            gameLoop();
+        });
+    </script>
+</body>
+</html>
